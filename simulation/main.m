@@ -64,4 +64,41 @@ axis on;
 asm_matrix_es; % Matrix assembly
 def_bcs; % fix dirichlet boundary conditions in matrix
 
+% ====================================================================================================
+% Solve
+% ====================================================================================================
+
+a = A \ b;    % sparse direct solver: A_z at every node (Wb/m), column vector of length Nn
+
+% ====================================================================================================
+% Field distribution
+% ====================================================================================================
+
+magnetic_field;   % B per triangle, averaged to nodes (Bx, By, Babs) and energy of the half model
+
+% ====================================================================================================
+% Plots: magnetic potential and magnetic field
+% ====================================================================================================
+% field_plot / field_plot_filled are functions: pass the nodal field to plot as first argument
+
+% Magnetic vector potential: contour lines of A_z are the magnetic field lines
+% (equal flux between neighbouring lines -> dense lines = strong field)
+figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
+set_figure_1;
+field_plot(a, el_no, x_no, y_no);
+geometry_plot;
+title('Magnetic vector potential A_z (Wb/m)','FontSize',14);
+
+% Magnetic flux density: |B| as filled colour bands, direction as arrows
+quiverStep=2;     % draw an arrow at every quiverStep-th node only (all nodes is too crowded)
+quiverScale=1.5;  % arrow length scale factor for quiver
+idx=1:quiverStep:Nn;
+
+figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
+set_figure_1;
+field_plot_filled(Babs, el_no, x_no, y_no);
+geometry_plot;
+quiver(x_no(idx),y_no(idx),Bx(idx),By(idx),quiverScale,'k');
+title('Magnetic flux density |B| (T)','FontSize',14);
+
 

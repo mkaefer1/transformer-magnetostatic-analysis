@@ -1,4 +1,4 @@
-% 2D FEM electrostatic analysis of a microstrip line 
+% % 2D FEM electrostatic analysis of a microstrip line 
 
 % Load ASCII data: mesh, boundary nodes, domains (COMSOL is used as a mesh
 % generator)

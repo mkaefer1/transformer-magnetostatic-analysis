@@ -76,11 +76,6 @@ a = A \ b;    % sparse direct solver: A_z at every node (Wb/m), column vector of
 
 magnetic_field;   % B per triangle, averaged to nodes (Bx, By, Babs) and energy of the half model
 
-% ====================================================================================================
-% Plots: magnetic potential and magnetic field
-% ====================================================================================================
-% field_plot / field_plot_filled are functions: pass the nodal field to plot as first argument
-
 % Magnetic vector potential: contour lines of A_z are the magnetic field lines
 % (equal flux between neighbouring lines -> dense lines = strong field)
 figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
@@ -91,7 +86,7 @@ title('Magnetic vector potential A_z (Wb/m)','FontSize',14);
 
 % Magnetic flux density: |B| as filled colour bands, direction as arrows
 quiverStep=2;     % draw an arrow at every quiverStep-th node only (all nodes is too crowded)
-quiverScale=1.5;  % arrow length scale factor for quiver
+quiverScale=1;  % arrow length scale factor for quiver
 idx=1:quiverStep:Nn;
 
 figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
@@ -101,4 +96,53 @@ geometry_plot;
 quiver(x_no(idx),y_no(idx),Bx(idx),By(idx),quiverScale,'k');
 title('Magnetic flux density |B| (T)','FontSize',14);
 
+% ====================================================================================================
+% Magnetic energy and inductance
+% ====================================================================================================
 
+coil_area = 0.;
+for i=1:Ne
+    if (el_mat(i) == 4)
+        in1=el_no(i,1);
+        in2=el_no(i,2);
+        in3=el_no(i,3);
+
+        x1=x_no(in1);
+        x2=x_no(in2);
+        x3=x_no(in3);
+
+        y1=y_no(in1);
+        y2=y_no(in2);
+        y3=y_no(in3);
+
+        Se=((x2-x1)*(y3-y1)-(x3-x1)*(y2-y1))/2.;
+        coil_area = coil_area + Se;
+    end
+end
+
+% current through one winding
+I = (J0 * coil_area * 2) / nTurns;
+
+% energy of the full transformer: both halves (x2) times the depth in z
+W = 2 * Energy * depth;
+
+% stray inductance: W = 1/2 * L * I^2
+L_sigma = (2 * W) / (I * I);
+
+% stray impedance (reactive part only; the winding resistance is not part of a magnetostatic model)
+X_sigma = 2 * pi * freq * L_sigma;
+
+% ====================================================================================================
+% Results
+% ====================================================================================================
+
+fprintf('\n===== Results =====\n');
+fprintf('Assumptions: J0 = %.3e A/m^2, N = %d, depth = %g m, f = %g Hz\n', J0, nTurns, depth, freq);
+fprintf('Coil area (mesh, half model)    A_coil  = %.4e m^2\n', coil_area);
+fprintf('Current per turn                I       = %.4e A\n', I);
+fprintf('Energy, half model per metre    W''_half = %.4e J/m\n', Energy);
+fprintf('  check: 0.5*a''*b               = %.4e J/m (must match W''_half)\n', 0.5*(a'*b));
+fprintf('Energy, full transformer        W       = %.4e J\n', W);
+fprintf('Stray inductance                L_sigma = %.4e H\n', L_sigma);
+fprintf('Stray reactance                 X_sigma = %.4e Ohm\n', X_sigma);
+fprintf('Max. flux density (nodes)       |B|max  = %.4f T\n', max(Babs));

@@ -1,148 +1,145 @@
-% Make the subfolders available and run relative to this file's folder
-rootDir = fileparts(mfilename('fullpath'));          % folder that contains main.m
-addpath(fullfile(rootDir, 'preprocessing'), fullfile(rootDir, 'fem'), fullfile(rootDir, 'plotting'));
-cd(rootDir);                                         % so load_data finds mesh/*.txt
+clear;
+clc;
 
-load_data;
+rootDir = fileparts(mfilename('fullpath'));
+addpath(fullfile(rootDir, 'preprocessing'), fullfile(rootDir, 'meshUtils'), fullfile(rootDir, 'fem'), fullfile(rootDir, 'plotting'));
 
 % ====================================================================================================
 % Parameters
 % ====================================================================================================
 
-mueAir=1.;             % Permeability of air
-mueCopper=1.;          % Permeability of copper
-mueIron=1000.;         % Permeability of iron
-mueVacuum=4*pi*1e-7;   % Permeability of vacuum mu_0 in H/m (how easily mag flux forms in vacuum)
+% Materials
+par.muAir    = 1.;           % Relative permeability of air
+par.muCopper = 1.;           % Relative permeability of copper
+par.muIron   = 1000.;        % Relative permeability of iron
+par.mu0      = 4*pi*1e-7;    % Permeability of vacuum mu_0 in H/m (how easily mag flux forms in vacuum)
+
+% Domain numbers in domains.txt (labels assigned by COMSOL, identified from the mesh coordinates)
+par.domIron  = 1;            % iron core
+par.domAir   = 2;            % air in the core window
+par.domCoilL = 3;            % left coil, current into the screen  -> J_z = -J0
+par.domCoilR = 4;            % right coil, current out of the screen -> J_z = +J0
 
 % Excitation and transformer data
 % ASSUMED values: not given in the project description
-J0=1e6;             % Current density magnitude in the coils (A/m^2): domain 3 -> -J0, domain 4 -> +J0
+par.J0     = 1e6;   % Current density magnitude in the coils (A/m^2)
                     % Mesh = upper half only: full coil area is 2x the meshed one (0.08 x 0.68 m),
                     % so the current per coil is N*I = J0 * 2 * A_coil,mesh (not J0 * A_coil,mesh)
-nTurns=1;           % Number of turns N per coil (N=1 gives the inductance per turn^2; L scales with N^2)
-depth=1.;           % Depth of the transformer in z / mean turn length (m); 1 m gives results per metre
-freq=50.;           % Grid frequency (Hz), used for the stray reactance X = 2*pi*f*L
+par.nTurns = 1;     % Number of turns N per coil (N=1 gives the inductance per turn^2; L scales with N^2)
+par.depth  = 1.;    % Depth of the transformer in z / mean turn length (m); 1 m gives results per metre
+par.freq   = 50.;   % Grid frequency (Hz), used for the stray reactance X = 2*pi*f*L
 
-aDirichlet=0.;      % A_z on the Dirichlet boundary (x=0, x=0.8, y=1.0) in Wb/m
-                    % Neumann boundary (y=0.5): dA_z/dn=0 is natural, no value needed
-bcTol=1e-6;         % Tolerance (m) for matching node coordinates to boundary lines
+% Boundary conditions
+par.aDirichlet = 0.;    % A_z on the Dirichlet boundary (x=0, x=0.8, y=1.0) in Wb/m
+                        % Neumann boundary (y=0.5): dA_z/dn=0 is natural, no value needed
+par.bcTol    = 1e-6;    % Tolerance (m) for matching node coordinates to boundary lines
+par.angleTol = 1e-8;    % Tolerance (rad) for the 2*pi angle sum of interior nodes
 
-% Figure window placement (pixels), used as figure('Position',[Px1 Py1 Px2 Py2])
-Px1=100;            % Left edge of the window
-Py1=100;            % Bottom edge of the window
-Px2=600;            % Window width
-Py2=620;            % Window height
+% Plotting
+figPos      = [100 100 600 620];   % Figure window [left bottom width height] in pixels
+quiverStep  = 2;                   % Draw an arrow at every quiverStep-th node only (all nodes is too crowded)
+quiverScale = 1;                   % Arrow length scale factor for quiver
 
 % ====================================================================================================
-% Boundary Processing
+% Mesh and boundary processing
 % ====================================================================================================
 
-[x_min_bc,y_min_bc,y_max_bc,x_max_bc]=find_boundaries(Nn,x_no,y_no);
-boundary_nodes; % This function excludes the nodes between two different materials from the set of boundary nodes
+msh = load_mesh(fullfile(rootDir, 'mesh'));
 
-% Remove dirichlet boundary condition (make it into Neumann) on the bottom edge
-for i=1:Nn
-    if abs(y_no(i) - y_min_bc) < bcTol && abs(x_no(i) - x_min_bc) > bcTol && abs(x_no(i) - x_max_bc) > bcTol
-        st_no(i) = 0;
-    end
-end
+isBoundary  = outer_boundary_nodes(msh, par.angleTol);       % outer edge, interfaces excluded
+isDirichlet = dirichlet_nodes(msh, isBoundary, par.bcTol);   % without the bottom (Neumann) edge
 
-figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
-set_figure_1;
-geometry_plot;
+% Check plots: geometry, and mesh with the Dirichlet nodes
+new_figure(msh, figPos);
+plot_geometry(msh);
 
-figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
-set_figure_1;
-mesh_plot;
-bcs_plot;
+new_figure(msh, figPos);
+plot_mesh(msh);
+plot_nodes(msh, isDirichlet);
 axis on;
 
 % ====================================================================================================
 % Matrix assembly and Dirichlet boundary conditions
 % ====================================================================================================
 
-asm_matrix_es; % Matrix assembly
-def_bcs; % fix dirichlet boundary conditions in matrix
+[K, f]     = assemble_system(msh, par);
+[K, f]     = apply_dirichlet(K, f, isDirichlet, par.aDirichlet);
 
 % ====================================================================================================
 % Solve
 % ====================================================================================================
 
-a = A \ b;    % sparse direct solver: A_z at every node (Wb/m), column vector of length Nn
+Az = K \ f;    % sparse direct solver: A_z at every node (Wb/m), column vector of length Nn
 
 % ====================================================================================================
 % Field distribution
 % ====================================================================================================
 
-magnetic_field;   % B per triangle, averaged to nodes (Bx, By, Babs) and energy of the half model
+[BxE, ByE]      = element_field(Az, msh);          % B per triangle (exact for linear elements)
+[Bx, By, Babs]  = nodal_average(BxE, ByE, msh);    % B at the nodes (for plotting)
 
 % Magnetic vector potential: contour lines of A_z are the magnetic field lines
 % (equal flux between neighbouring lines -> dense lines = strong field)
-figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
-set_figure_1;
-field_plot(a, el_no, x_no, y_no);
-geometry_plot;
+new_figure(msh, figPos);
+field_plot(Az, msh);
+plot_geometry(msh);
 title('Magnetic vector potential A_z (Wb/m)','FontSize',14);
 
 % Magnetic flux density: |B| as filled colour bands, direction as arrows
-quiverStep=2;     % draw an arrow at every quiverStep-th node only (all nodes is too crowded)
-quiverScale=1;  % arrow length scale factor for quiver
-idx=1:quiverStep:Nn;
+idx = 1:quiverStep:msh.Nn;
 
-figure('Position',[Px1 Py1 Px2 Py2],'Color',[1 1 1]);
-set_figure_1;
-field_plot_filled(Babs, el_no, x_no, y_no);
-geometry_plot;
-quiver(x_no(idx),y_no(idx),Bx(idx),By(idx),quiverScale,'k');
+new_figure(msh, figPos);
+field_plot_filled(Babs, msh);
+plot_geometry(msh);
+quiver(msh.x(idx), msh.y(idx), Bx(idx), By(idx), quiverScale, 'k');
 title('Magnetic flux density |B| (T)','FontSize',14);
 
 % ====================================================================================================
 % Magnetic energy and inductance
 % ====================================================================================================
 
-coil_area = 0.;
-for i=1:Ne
-    if (el_mat(i) == 4)
-        in1=el_no(i,1);
-        in2=el_no(i,2);
-        in3=el_no(i,3);
+% energy of the meshed half model per metre depth (J/m)
+W_half = magnetic_energy(BxE, ByE, msh, par);
 
-        x1=x_no(in1);
-        x2=x_no(in2);
-        x3=x_no(in3);
-
-        y1=y_no(in1);
-        y2=y_no(in2);
-        y3=y_no(in3);
-
-        Se=((x2-x1)*(y3-y1)-(x3-x1)*(y2-y1))/2.;
-        coil_area = coil_area + Se;
-    end
-end
+% area of one coil in the mesh (half model)
+coilArea = domain_area(msh, par.domCoilR);
 
 % current through one winding
-I = (J0 * coil_area * 2) / nTurns;
+I = (par.J0 * coilArea * 2) / par.nTurns;
 
 % energy of the full transformer: both halves (x2) times the depth in z
-W = 2 * Energy * depth;
+W = 2 * W_half * par.depth;
 
 % stray inductance: W = 1/2 * L * I^2
 L_sigma = (2 * W) / (I * I);
 
 % stray impedance (reactive part only; the winding resistance is not part of a magnetostatic model)
-X_sigma = 2 * pi * freq * L_sigma;
+X_sigma = 2 * pi * par.freq * L_sigma;
 
 % ====================================================================================================
 % Results
 % ====================================================================================================
 
-fprintf('\n===== Results =====\n');
-fprintf('Assumptions: J0 = %.3e A/m^2, N = %d, depth = %g m, f = %g Hz\n', J0, nTurns, depth, freq);
-fprintf('Coil area (mesh, half model)    A_coil  = %.4e m^2\n', coil_area);
-fprintf('Current per turn                I       = %.4e A\n', I);
-fprintf('Energy, half model per metre    W''_half = %.4e J/m\n', Energy);
-fprintf('  check: 0.5*a''*b               = %.4e J/m (must match W''_half)\n', 0.5*(a'*b));
-fprintf('Energy, full transformer        W       = %.4e J\n', W);
-fprintf('Stray inductance                L_sigma = %.4e H\n', L_sigma);
-fprintf('Stray reactance                 X_sigma = %.4e Ohm\n', X_sigma);
-fprintf('Max. flux density (nodes)       |B|max  = %.4f T\n', max(Babs));
+fprintf('Assumptions:\n\n');
+fprintf('-------------------------------------------------------------\n');
+fprintf('Property                      | Symbol   | Value             \n');
+fprintf('-------------------------------------------------------------\n');
+fprintf('Current density in the coils  | J0       | %.3e A/m^2\n', par.J0);
+fprintf('Turns per coil                | N        | %d\n', par.nTurns);
+fprintf('Depth in z                    | depth    | %g m\n', par.depth);
+fprintf('Grid frequency                | f        | %g Hz\n', par.freq);
+fprintf('-------------------------------------------------------------\n');
+fprintf('\n');
+fprintf('Results:\n\n');
+fprintf('-------------------------------------------------------------\n');
+fprintf('Property                      | Symbol   | Value             \n');
+fprintf('-------------------------------------------------------------\n');
+fprintf('Dirichlet nodes               |          | %d of %d\n', sum(isDirichlet), msh.Nn);
+fprintf('Coil area (mesh, half model)  | A_coil   | %.4e m^2\n', coilArea);
+fprintf('Current per turn              | I        | %.4e A\n', I);
+fprintf('Energy, half model per metre  | W''_half  | %.4e J/m\n', W_half);
+fprintf('Energy, full transformer      | W        | %.4e J\n', W);
+fprintf('Stray inductance              | L_sigma  | %.4e H\n', L_sigma);
+fprintf('Stray reactance               | X_sigma  | %.4e Ohm\n', X_sigma);
+fprintf('Max. flux density (nodes)     | |B|max   | %.4f T\n', max(Babs));
+fprintf('-------------------------------------------------------------\n');

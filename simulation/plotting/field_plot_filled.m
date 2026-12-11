@@ -1,6 +1,10 @@
-function field_plot_filled(F, el_no, x_no, y_no)
+function field_plot_filled(F, msh)
 % Filled colour bands of the nodal field F on the triangle mesh.
-% F: one value per node (e.g. |B|), el_no: triangle -> node table, x_no/y_no: node coordinates
+% F: one value per node (e.g. |B|), msh: struct from load_mesh
+
+el_no=msh.el;
+x_no=msh.x;
+y_no=msh.y;
 
 Ne=size(el_no,1);
 min_field=min(F);

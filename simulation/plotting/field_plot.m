@@ -1,6 +1,10 @@
-function field_plot(F, el_no, x_no, y_no)
+function field_plot(F, msh)
 % Coloured contour lines of the nodal field F on the triangle mesh.
-% F: one value per node (e.g. A_z), el_no: triangle -> node table, x_no/y_no: node coordinates
+% F: one value per node (e.g. A_z), msh: struct from load_mesh
+
+el_no=msh.el;
+x_no=msh.x;
+y_no=msh.y;
 
 Ne=size(el_no,1);
 min_field=min(F);

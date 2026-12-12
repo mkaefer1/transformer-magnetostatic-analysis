@@ -1,10 +1,10 @@
-# Transformer magnetostatics
+# Code architecture
 
 ## Overview
 
-The simulation uses finite elements to estimate transformer stray impedance from a 2-D solution for the out-of-plane magnetic vector potential $A_z$ ([README.md:1](../README.md#L1), [project-description.pdf](../project-description.pdf) p. 6, Figure 1). The mesh covers the upper half of the transformer. Opposite winding current densities drive the solution. The left, right and top edges have fixed zero potential. The bottom interior carries the natural homogeneous Neumann condition ([docs/figure-variables.md:6–15](figure-variables.md#L6-L15), [simulation/main.m:18–35](../simulation/main.m#L18-L35), [preprocessing/dirichlet_nodes.m:4–11](../simulation/preprocessing/dirichlet_nodes.m#L4-L11), [fem/assemble_system.m:11–25](../simulation/fem/assemble_system.m#L11-L25), [51–61](../simulation/fem/assemble_system.m#L51-L61)).
+The simulation estimates transformer stray impedance from a 2-D finite element solution for the out-of-plane magnetic vector potential $A_z$ ([project-description.pdf](../project-description.pdf) p. 6, Figure 1). The mesh covers the upper half of the transformer. Opposite winding current densities drive the solution. The left, right and top edges have fixed zero potential. The bottom interior carries the natural homogeneous Neumann condition ([Figure 1 symbols](figure-variables.md)).
 
-The script reports stray inductance and its reactive contribution at the specified frequency ([main.m:102–117](../simulation/main.m#L102-L117), [137–144](../simulation/main.m#L137-L144)). Paths below are relative to simulation/ unless a different root is given.
+The script reports stray inductance and its reactive contribution at the specified frequency. Line links point to code commit `2a4f69a`.
 
 | Repository path | Contents |
 |---|---|
@@ -20,100 +20,62 @@ The script reports stray inductance and its reactive contribution at the specifi
 
 ## Method (how the code works)
 
-**Governing equation.** The assembled system represents
+The [README theory](../README.md#theory-2-d-fem-magnetostatic-problem-a_z-formulation) derives the equations implemented in these steps.
 
-$$
--\nabla\cdot(\nu\nabla A_z)=J_z,
-$$
-
-with magnetic reluctivity $\nu=1/(\mu_0\mu_r)$. Each triangle takes its relative permeability from its domain. The source is zero in iron and air, $-J_0$ in the left winding and $+J_0$ in the right winding ([fem/assemble_system.m:11–25](../simulation/fem/assemble_system.m#L11-L25)).
-
-**Linear triangles (P1).** On a triangle of area $S_e$, each nodal basis function has constant gradient $\frac{(b_i,c_i)}{2S_e}$, where $b_i=y_j-y_k$ and $c_i=x_k-x_j$ for cyclic vertex indices $(i,j,k)$. The element matrix entries are
-
-$$
-K_{e,ij}=\frac{\nu_e}{4S_e}(b_i b_j+c_i c_j).
-$$
-
-Each of the three load entries is
-
-$$
-f_{e,i}=\frac{J_{z,e}S_e}{3}.
-$$
-
-The assembler adds these contributions to global rows and columns using the triangle’s node IDs ([fem/assemble_system.m:27–61](../simulation/fem/assemble_system.m#L27-L61), [fem/element_field.m:18–19](../simulation/fem/element_field.m#L18-L19)).
-
-**Boundary conditions.** For each listed edge endpoint, a sum of incident triangle corner angles within `angleTol` of $2\pi$ identifies a fully surrounded interface node and removes it from the outer boundary ([preprocessing/outer_boundary_nodes.m:10–38](../simulation/preprocessing/outer_boundary_nodes.m#L10-L38)). Along $y=y_{\min}$, the bottom edge interior is left free, giving the natural condition $\nu\nabla A_z\cdot\mathbf n=0$ because assembly adds no boundary load. The bottom corners remain constrained ([preprocessing/dirichlet_nodes.m:4–11](../simulation/preprocessing/dirichlet_nodes.m#L4-L11), [fem/assemble_system.m:51–64](../simulation/fem/assemble_system.m#L51-L64)). Each constrained row becomes an identity row with zero right-hand side, enforcing $A_z=0$ ([main.m:33](../simulation/main.m#L33), [65–72](../simulation/main.m#L65-L72), [fem/apply_dirichlet.m:5–13](../simulation/fem/apply_dirichlet.m#L5-L13)).
-
-**Field recovery.** Linear interpolation gives constant
-
-$$
-\mathbf B=\left(\frac{\partial A_z}{\partial y},-\frac{\partial A_z}{\partial x}\right)
-$$
-
-on each triangle ([fem/element_field.m:9–23](../simulation/fem/element_field.m#L9-L23)). For plotting, each node receives $\frac{\sum_e S_e\mathbf B_e}{\sum_e S_e}$ over its incident triangles. The code takes the magnitude after averaging the components ([fem/nodal_average.m:9–33](../simulation/fem/nodal_average.m#L9-L33), [main.m:78–95](../simulation/main.m#L78-L95)).
-
-**Energy and reactance.** The element fields give energy per metre of the upper half,
-
-$$
-W'_{\mathrm{half}}=\frac12\sum_e \nu_e\lvert\mathbf B_e\rvert^2 S_e
-$$
-
-([fem/magnetic_energy.m:6–23](../simulation/fem/magnetic_energy.m#L6-L23), [main.m:101–102](../simulation/main.m#L101-L102)). With $A_{\mathrm{coil,mesh}}$ the meshed right winding area, $N$ the turns per coil and $f$ the frequency, the script computes the following quantities in order ([main.m:25–30](../simulation/main.m#L25-L30), [105–117](../simulation/main.m#L105-L117)).
-
-**1. Current per turn**
-
-$$
-I=\frac{2J_0 A_{\mathrm{coil,mesh}}}{N}
-$$
-
-**2. Full transformer energy**
-
-$$
-W=2W'_{\mathrm{half}}\ell
-$$
-
-**3. Stray inductance**
-
-$$
-L_\sigma=\frac{2W}{I^2}
-$$
-
-**4. Stray reactance**
-
-$$
-X_\sigma=2\pi f L_\sigma
-$$
-
+| Step | Function | What it computes |
+|---|---|---|
+| Outer boundary | [preprocessing/outer_boundary_nodes.m:5–40](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/outer_boundary_nodes.m#L5-L40) | Filters out interface nodes using incident triangle angles. |
+| Boundary conditions | [preprocessing/dirichlet_nodes.m:4–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/dirichlet_nodes.m#L4-L11) | Selects fixed nodes, leaving the bottom edge interior free. |
+| Assembly | [fem/assemble_system.m:5–61](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/assemble_system.m#L5-L61) | Accumulates triangle contributions to the sparse stiffness matrix and winding load. |
+| Dirichlet constraints | [fem/apply_dirichlet.m:5–13](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/apply_dirichlet.m#L5-L13) | Replaces constrained rows and sets the prescribed values. |
+| Solve | [main.m:72](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L72) | Solves for nodal $A_z$. |
+| Field recovery | [fem/element_field.m:7–25](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/element_field.m#L7-L25) | Computes one flux density vector per triangle. |
+| Plot data | [fem/nodal_average.m:9–33](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/nodal_average.m#L9-L33) | Area-averages incident vectors at each node, then computes their magnitude. |
+| Magnetic energy | [fem/magnetic_energy.m:6–23](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/magnetic_energy.m#L6-L23) | Integrates element energy over the upper half per metre of depth. |
+| Winding area | [meshUtils/domain_area.m:4–10](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/domain_area.m#L4-L10) | Sums the areas of triangles in the selected winding. |
+| Transformer results | [main.m:102–117](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L102-L117) | Uses the right winding area and half-model energy to compute current, full energy, $L_\sigma$ and $X_\sigma$. |
 
 ## Execution order
 
-Numbers refer to [main.m](../simulation/main.m). Energy uses the element fields directly. The plots use nodal values.
+Energy uses the element fields directly. The plots use nodal values.
 
 ```mermaid
 flowchart TD
-    A["1–41 · Set paths, parameters and figure options"]
-    B["47 · load_mesh"]
-    C["49 · outer_boundary_nodes"]
-    D["50 · dirichlet_nodes"]
-    E["53–59 · new_figure + plot_geometry, then new_figure + plot_mesh + plot_nodes"]
-    F["65 · assemble_system returns K and f"]
-    G["66 · apply_dirichlet replaces constrained rows"]
-    H["72 · Solve K Az = f by MATLAB left division"]
-    I["78 · element_field returns BxE and ByE"]
-    J["79 · nodal_average returns Bx, By and Babs"]
-    K["83–86 · new_figure + field_plot(Az, msh) + plot_geometry"]
-    L["89–95 · new_figure + field_plot_filled(Babs, msh) + plot_geometry + quiver"]
-    M["102 · magnetic_energy returns W_half in J/m"]
-    N["105–108 · domain_area for right winding, then current I"]
-    O["111–117 · Scale energy to both halves and depth, derive L_sigma and X_sigma"]
-    P["123–145 · fprintf assumptions and results"]
+    subgraph sg_setup["Setup"]
+        A["Set paths, parameters and figure options"]
+    end
+    subgraph sg_mesh_phase["Mesh & boundaries"]
+        B["load_mesh"]
+        C["outer_boundary_nodes"]
+        D["dirichlet_nodes"]
+        E["new_figure + plot_geometry, then new_figure + plot_mesh + plot_nodes"]
+    end
+    subgraph sg_solve["Assemble & solve"]
+        F["assemble_system returns K and f"]
+        G["apply_dirichlet replaces constrained rows"]
+        H["Solve K Az = f by MATLAB left division"]
+    end
+    subgraph sg_fields["Field recovery & plots"]
+        I["element_field returns BxE and ByE"]
+        J["nodal_average returns Bx, By and Babs"]
+        K["new_figure + field_plot(Az, msh) + plot_geometry"]
+        L["new_figure + field_plot_filled(Babs, msh) + plot_geometry + quiver"]
+    end
+    subgraph sg_energy["Energy & inductance"]
+        M["magnetic_energy returns W_half in J/m"]
+        N["domain_area for right winding, then current I"]
+        O["Scale energy to both halves and depth, derive L_sigma and X_sigma"]
+    end
+    subgraph sg_output["Output"]
+        P["fprintf assumptions and results"]
+    end
     A --> B --> C --> D --> E --> F --> G --> H
     H --> I --> J --> K --> L --> M --> N --> O --> P
 ```
 
 ## Simulation dependencies
 
-Solid arrows show direct project calls. Dotted arrows connect inputs to their reader. All 19 functions are reachable from the entry script, so none carry the “(unused)” marker.
+Solid arrows show direct project calls. Dotted arrows connect inputs to their reader. All 19 functions are reachable from [main.m](../simulation/main.m).
 
 ```mermaid
 flowchart TD
@@ -217,14 +179,14 @@ Each signature comes from line 1 of its file. A dash indicates no return value o
 
 ## Mesh tables
 
-The files in simulation/mesh/ are headerless, whitespace-separated numeric tables. Examples use the first row of each file. The loader adds one only to node references, so file index 0 selects the first row of [nodes.txt](../simulation/mesh/nodes.txt) ([preprocessing/load_mesh.m:3–21](../simulation/preprocessing/load_mesh.m#L3-L21)).
+The files in simulation/mesh/ are headerless, whitespace-separated numeric tables. Examples use the first row of each file. The loader adds one only to node references, so file index 0 selects the first row of [mesh/nodes.txt](../simulation/mesh/nodes.txt) ([preprocessing/load_mesh.m:3–21](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/load_mesh.m#L3-L21)).
 
 | File | Rows | Columns in file order | Example | Interpretation |
 |---|---:|---|---|---|
-| [nodes.txt](../simulation/mesh/nodes.txt) | 1,352 | $x$, $y$ | `0 0.5` | Coordinates in metres, inferred from [docs/figure-variables.md:6–8](figure-variables.md#L6-L8) and [main.m:25–29](../simulation/main.m#L25-L29). Row order defines node IDs. |
-| [elements.txt](../simulation/mesh/elements.txt) | 2,572 | n1, n2, n3 | `2 1 0` | Dimensionless zero-based triangle vertices. Counterclockwise order gives the required positive area ([meshUtils/triangle_area.m:4–8](../simulation/meshUtils/triangle_area.m#L4-L8)). |
-| [domains.txt](../simulation/mesh/domains.txt) | 2,572 | domain ID | `1` | Dimensionless tag for the corresponding element row. 1 iron, 2 air, 3 left coil ($-J_0$), 4 right coil ($+J_0$) ([main.m:18–21](../simulation/main.m#L18-L21), [fem/assemble_system.m:8–24](../simulation/fem/assemble_system.m#L8-L24)). |
-| [bcs.txt](../simulation/mesh/bcs.txt) | 276 | n1, n2 | `0 1` | Dimensionless zero-based edge endpoints. No prescribed values. Geometry uses every pair, while boundary detection filters endpoints by angle ([plotting/plot_geometry.m:6–10](../simulation/plotting/plot_geometry.m#L6-L10), [preprocessing/outer_boundary_nodes.m:22–40](../simulation/preprocessing/outer_boundary_nodes.m#L22-L40)). |
+| [mesh/nodes.txt](../simulation/mesh/nodes.txt) | 1,352 | $x$, $y$ | `0 0.5` | Coordinates in metres, inferred from [figure-variables.md:6–8](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/docs/figure-variables.md#L6-L8). Row order defines node IDs. |
+| [mesh/elements.txt](../simulation/mesh/elements.txt) | 2,572 | n1, n2, n3 | `2 1 0` | Dimensionless zero-based triangle vertices. Counterclockwise order gives the required positive area ([meshUtils/triangle_area.m:4–8](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/triangle_area.m#L4-L8)). |
+| [mesh/domains.txt](../simulation/mesh/domains.txt) | 2,572 | domain ID | `1` | Dimensionless tag for the corresponding element row. 1 iron, 2 air, 3 left coil ($-J_0$), 4 right coil ($+J_0$) ([main.m:18–21](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L18-L21), [fem/assemble_system.m:8–24](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/assemble_system.m#L8-L24)). |
+| [mesh/bcs.txt](../simulation/mesh/bcs.txt) | 276 | n1, n2 | `0 1` | Dimensionless zero-based edge endpoints. No prescribed values. Geometry uses every pair, while boundary detection filters endpoints by angle ([plotting/plot_geometry.m:6–10](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/plot_geometry.m#L6-L10), [preprocessing/outer_boundary_nodes.m:22–40](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/outer_boundary_nodes.m#L22-L40)). |
 
 ## From the TA reference code to simulation/
 
@@ -232,22 +194,27 @@ The course TAs provided `PMS_ex5_FEM_Electrostatic/` as a reference electrostati
 
 ### At a glance
 
-- **Split:** def_bcs → dirichlet_nodes + apply_dirichlet · electric_field → element_field + nodal_average + magnetic_energy · fem2d_electrostatic → main + new_figure · int_cont_es / boundary_nodes / electric_field geometry → meshUtils/{node_indices, corner_coords, triangle_area}
-- **Merged:** asm_matrix_es + int_cont_es → assemble_system · load_data + find_boundaries → load_mesh · set_figure_1 + driver figure() calls → new_figure · find_min_max → field_plot / field_plot_filled (inlined)
-- **Script → function (renamed/rewritten):** boundary_nodes → outer_boundary_nodes · geometry_plot → plot_geometry · mesh_plot → plot_mesh · bcs_plot → plot_nodes · field_plot · field_plot_filled
-- **Kept unchanged:** line_plot (apart from CRLF line endings)
-- **New:** domain_area
-- **Dropped:** [test_1.m](../PMS_ex5_FEM_Electrostatic/test_1.m) (PDE Tool model) · [FilesGen.exe](../PMS_ex5_FEM_Electrostatic/FilesGen.exe) · [Model_2.mph](../PMS_ex5_FEM_Electrostatic/Model_2.mph) · [mesh1.mphtxt](../PMS_ex5_FEM_Electrostatic/mesh1.mphtxt) · TA mesh text files → transformer mesh in simulation/mesh/ · solver switch (diagonally preconditioned GMRES, colamd renumbering, spy plots) → `K \ f` · capacitance calculation
+- **SPLIT** · fem2d_electrostatic → main + new_figure · def_bcs → dirichlet_nodes + apply_dirichlet · electric_field → element_field + nodal_average + magnetic_energy
+- **MERGED** · load_data + find_boundaries → load_mesh · asm_matrix_es + int_cont_es → assemble_system · set_figure_1 + driver figure calls → new_figure · find_min_max → field_plot and field_plot_filled (inlined)
+- **REWRITTEN** · boundary_nodes → outer_boundary_nodes · geometry_plot → plot_geometry · mesh_plot → plot_mesh · bcs_plot → plot_nodes · field_plot · field_plot_filled
+- **KEPT** · line_plot (apart from CRLF line endings)
+- **Extracted helpers** · node lookup, corner coordinates and triangle area, previously repeated in int_cont_es, boundary_nodes and electric_field → meshUtils/node_indices, corner_coords, triangle_area
+- **NEW** · domain_area (winding area for the current calculation)
+- **DROPPED** · TA [test_1.m](../PMS_ex5_FEM_Electrostatic/test_1.m) (PDE Tool model) and TA [FilesGen.exe](../PMS_ex5_FEM_Electrostatic/FilesGen.exe)
+
+The simulation also omits TA [Model_2.mph](../PMS_ex5_FEM_Electrostatic/Model_2.mph) and TA [mesh1.mphtxt](../PMS_ex5_FEM_Electrostatic/mesh1.mphtxt).
+
+The transformer mesh replaces the TA mesh text files. The driver replaces the solver switch with `K \ f` and the capacitance calculation with transformer results.
 
 ### Physics changes
 
-- **Unknown and material law.** The TA solver computes scalar voltage $V$ using relative permittivity in the stiffness matrix and recovers $\mathbf E=-\nabla V$ (TA [fem2d_electrostatic.m:10–15](../PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L10-L15), [48–59](../PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L48-L59), [int_cont_es.m:22–44](../PMS_ex5_FEM_Electrostatic/int_cont_es.m#L22-L44), [electric_field.m:42–46](../PMS_ex5_FEM_Electrostatic/electric_field.m#L42-L46)). The transformer solver uses domain reluctivity $\nu=1/(\mu_0\mu_r)$, solves for $A_z$ and recovers $\mathbf B=\left(\frac{\partial A_z}{\partial y},-\frac{\partial A_z}{\partial x}\right)$ ([main.m:12–21](../simulation/main.m#L12-L21), [65–78](../simulation/main.m#L65-L78), [fem/assemble_system.m:11–46](../simulation/fem/assemble_system.m#L11-L46), [fem/element_field.m:18–23](../simulation/fem/element_field.m#L18-L23)).
-- **Excitation and boundaries.** The TA assembly starts with zero load and adds no volume charge. Electrode and ground rows prescribe $+0.5$, $-0.5$ and $0\,\mathrm V$ (TA [asm_matrix_es.m:3–21](../PMS_ex5_FEM_Electrostatic/asm_matrix_es.m#L3-L21), [fem2d_electrostatic.m:13–15](../PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L13-L15), [def_bcs.m:5–23](../PMS_ex5_FEM_Electrostatic/def_bcs.m#L5-L23)). The windings now contribute opposite current densities through $\frac{J_{z,e}S_e}{3}$ per vertex. The sides and top fix $A_z$ to zero, leaving the bottom interior under the natural homogeneous Neumann condition ([fem/assemble_system.m:11–25](../simulation/fem/assemble_system.m#L11-L25), [51–61](../simulation/fem/assemble_system.m#L51-L61), [main.m:33–36](../simulation/main.m#L33-L36), [preprocessing/dirichlet_nodes.m:4–11](../simulation/preprocessing/dirichlet_nodes.m#L4-L11), [fem/apply_dirichlet.m:5–13](../simulation/fem/apply_dirichlet.m#L5-L13)).
-- **Energy and output.** The TA script converts electric energy per metre to capacitance per metre using $C=\frac{2W'_{\mathrm{electric}}}{U^2}$ (TA [electric_field.m:40–46](../PMS_ex5_FEM_Electrostatic/electric_field.m#L40-L46), [fem2d_electrostatic.m:92–93](../PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L92-L93)). Magnetic energy now uses element flux density and reluctivity. The driver scales the half model to full depth and both halves, then computes $L_\sigma=\frac{2W}{I^2}$ and $X_\sigma=2\pi f L_\sigma$ ([fem/magnetic_energy.m:9–21](../simulation/fem/magnetic_energy.m#L9-L21), [main.m:102–117](../simulation/main.m#L102-L117)).
+- **Unknown and material law.** The TA solver computes scalar voltage $V$ using relative permittivity in the stiffness matrix and recovers $\mathbf E=-\nabla V$. The transformer solver uses domain reluctivity $\nu=1/(\mu_0\mu_r)$, solves for $A_z$ and recovers $\mathbf B=\left(\frac{\partial A_z}{\partial y},-\frac{\partial A_z}{\partial x}\right)$.
+- **Excitation and boundaries.** The TA assembly starts with zero load and adds no volume charge. Electrode and ground rows prescribe $+0.5$, $-0.5$ and $0\,\mathrm V$. The windings now contribute opposite current densities through $\frac{J_{z,e}S_e}{3}$ per vertex. The sides and top fix $A_z$ to zero, leaving the bottom interior under the natural homogeneous Neumann condition.
+- **Energy and output.** The TA script converts electric energy per metre to capacitance per metre using $C=\frac{2W'_{\mathrm{electric}}}{U^2}$. Magnetic energy now uses element flux density and reluctivity. The driver scales the half model to full depth and both halves, then computes $L_\sigma=\frac{2W}{I^2}$ and $X_\sigma=2\pi f L_\sigma$.
 
 ### Structural changes
 
-Arrows trace responsibilities across versions. Each TA tag describes the primary change. Arrows to meshUtils group the shared geometry helpers. Only int_cont_es and electric_field computed triangle area (TA [int_cont_es.m:17](../PMS_ex5_FEM_Electrostatic/int_cont_es.m#L17), [electric_field.m:40](../PMS_ex5_FEM_Electrostatic/electric_field.m#L40), [boundary_nodes.m:7–31](../PMS_ex5_FEM_Electrostatic/boundary_nodes.m#L7-L31)).
+Arrows trace responsibilities across versions. Each TA tag describes the primary change. Arrows to meshUtils group the shared geometry helpers. Only int_cont_es and electric_field computed triangle area.
 
 ```mermaid
 flowchart LR
@@ -333,24 +300,24 @@ flowchart LR
     ta_line_plot --> sim_line_plot
 ```
 
-The new [domain_area.m](../simulation/meshUtils/domain_area.m) sums the right winding’s triangle areas for the current calculation ([meshUtils/domain_area.m:4–10](../simulation/meshUtils/domain_area.m#L4-L10), [main.m:105–108](../simulation/main.m#L105-L108)). The mesh files are shown for context.
+The new [meshUtils/domain_area.m](../simulation/meshUtils/domain_area.m) sums the right winding’s triangle areas for the current calculation ([main.m:105–108](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L105-L108)). The mesh files are shown for context.
 
 | TA file | Change type | New file(s) | What changed and why |
 |---|---|---|---|
-| [fem2d_electrostatic.m:6–23](../PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L6-L23), [36–75](../PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L36-L75), [81–103](../PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L81-L103) | split, rewritten | [main.m:47–117](../simulation/main.m#L47-L117), [plotting/new_figure.m:8–12](../simulation/plotting/new_figure.m#L8-L12) | The driver drops the solver/renumb flags, diagonally preconditioned GMRES, colamd renumbering and spy plots in favor of `Az = K \ f` ([main.m:72](../simulation/main.m#L72)). It delegates figure creation and replaces capacitance with $L_\sigma$ and $X_\sigma$ ([main.m:114–117](../simulation/main.m#L114-L117), [142–143](../simulation/main.m#L142-L143)). |
-| [load_data.m:5–34](../PMS_ex5_FEM_Electrostatic/load_data.m#L5-L34) | split, merged | [preprocessing/load_mesh.m:3–21](../simulation/preprocessing/load_mesh.m#L3-L21), [preprocessing/outer_boundary_nodes.m:22–38](../simulation/preprocessing/outer_boundary_nodes.m#L22-L38) | Reading and indexing stay together. Endpoint marking moves beside interface filtering. |
-| [find_boundaries.m:3–20](../PMS_ex5_FEM_Electrostatic/find_boundaries.m#L3-L20) | merged | [preprocessing/load_mesh.m:18–21](../simulation/preprocessing/load_mesh.m#L18-L21) | Coordinate extrema become mesh fields computed with min and max. |
-| [boundary_nodes.m:7–48](../PMS_ex5_FEM_Electrostatic/boundary_nodes.m#L7-L48) | split, renamed | [preprocessing/outer_boundary_nodes.m:5–38](../simulation/preprocessing/outer_boundary_nodes.m#L5-L38), [meshUtils/node_indices.m:4–6](../simulation/meshUtils/node_indices.m#L4-L6), [meshUtils/corner_coords.m:4–11](../simulation/meshUtils/corner_coords.m#L4-L11) | The angle test remains. Shared helpers supply connectivity and positions. |
-| [def_bcs.m:3–23](../PMS_ex5_FEM_Electrostatic/def_bcs.m#L3-L23) | split, rewritten | [preprocessing/dirichlet_nodes.m:4–11](../simulation/preprocessing/dirichlet_nodes.m#L4-L11), [fem/apply_dirichlet.m:5–13](../simulation/fem/apply_dirichlet.m#L5-L13) | Separate transformer edge selection from row replacement so the latter needs only a mask and value. |
-| [asm_matrix_es.m:3–21](../PMS_ex5_FEM_Electrostatic/asm_matrix_es.m#L3-L21) | merged, rewritten | [fem/assemble_system.m:5–61](../simulation/fem/assemble_system.m#L5-L61) | Accumulate both the stiffness matrix and winding load in the element loop. |
-| [int_cont_es.m:5–44](../PMS_ex5_FEM_Electrostatic/int_cont_es.m#L5-L44) | split, merged | [fem/assemble_system.m:11–51](../simulation/fem/assemble_system.m#L11-L51), [meshUtils/node_indices.m:4–6](../simulation/meshUtils/node_indices.m#L4-L6), [meshUtils/corner_coords.m:4–11](../simulation/meshUtils/corner_coords.m#L4-L11), [meshUtils/triangle_area.m:4–8](../simulation/meshUtils/triangle_area.m#L4-L8) | The local matrix joins assembly. Shared geometry routines supply its vertices and signed area. |
-| [electric_field.m:18–66](../PMS_ex5_FEM_Electrostatic/electric_field.m#L18-L66) | split, rewritten | [fem/element_field.m:7–25](../simulation/fem/element_field.m#L7-L25), [fem/nodal_average.m:9–33](../simulation/fem/nodal_average.m#L9-L33), [fem/magnetic_energy.m:6–23](../simulation/fem/magnetic_energy.m#L6-L23), [meshUtils/node_indices.m:4–6](../simulation/meshUtils/node_indices.m#L4-L6), [meshUtils/corner_coords.m:4–11](../simulation/meshUtils/corner_coords.m#L4-L11), [meshUtils/triangle_area.m:4–8](../simulation/meshUtils/triangle_area.m#L4-L8) | Separate field recovery, display averaging and energy integration. All use the same triangle geometry. |
-| [set_figure_1.m:7–10](../PMS_ex5_FEM_Electrostatic/set_figure_1.m#L7-L10) | merged, renamed | [plotting/new_figure.m:8–12](../simulation/plotting/new_figure.m#L8-L12) | Combine axis setup with figure creation from the driver. |
-| [find_min_max.m:1–12](../PMS_ex5_FEM_Electrostatic/find_min_max.m#L1-L12) | dropped, split, merged | [plotting/field_plot.m:10–11](../simulation/plotting/field_plot.m#L10-L11), [plotting/field_plot_filled.m:10–11](../simulation/plotting/field_plot_filled.m#L10-L11) | The separate scan disappears. Each plot computes its own range. |
-| [field_plot.m:21–91](../PMS_ex5_FEM_Electrostatic/field_plot.m#L21-L91), [109](../PMS_ex5_FEM_Electrostatic/field_plot.m#L109) | rewritten | [plotting/field_plot.m:1–11](../simulation/plotting/field_plot.m#L1-L11), [33–105](../simulation/plotting/field_plot.m#L33-L105), [123–124](../simulation/plotting/field_plot.m#L123-L124) | Preserve contour interpolation while accepting a scalar field and mesh and setting the color axis from the data. |
-| [field_plot_filled.m:29–115](../PMS_ex5_FEM_Electrostatic/field_plot_filled.m#L29-L115) | rewritten | [plotting/field_plot_filled.m:1–11](../simulation/plotting/field_plot_filled.m#L1-L11), [43–125](../simulation/plotting/field_plot_filled.m#L43-L125) | Keep polygon fills and pass the field explicitly so the driver can supply flux magnitude. |
-| [geometry_plot.m:3–9](../PMS_ex5_FEM_Electrostatic/geometry_plot.m#L3-L9) | renamed, rewritten | [plotting/plot_geometry.m:6–10](../simulation/plotting/plot_geometry.m#L6-L10) | Draw all edge pairs with one plot call. |
-| [mesh_plot.m:3–11](../PMS_ex5_FEM_Electrostatic/mesh_plot.m#L3-L11) | renamed, rewritten | [plotting/plot_mesh.m:6–7](../simulation/plotting/plot_mesh.m#L6-L7) | Use triangle faces in a patch instead of three segment calls per triangle. |
-| [bcs_plot.m:1–8](../PMS_ex5_FEM_Electrostatic/bcs_plot.m#L1-L8) | renamed, rewritten | [plotting/plot_nodes.m:1–8](../simulation/plotting/plot_nodes.m#L1-L8) | A logical mask selects the nodes to mark in one call. |
-| [line_plot.m:1–6](../PMS_ex5_FEM_Electrostatic/line_plot.m#L1-L6) | kept | [plotting/line_plot.m:1–6](../simulation/plotting/line_plot.m#L1-L6) | The styled segment function is unchanged apart from line endings. |
-| [test_1.m:8–36](../PMS_ex5_FEM_Electrostatic/test_1.m#L8-L36), [62–67](../PMS_ex5_FEM_Electrostatic/test_1.m#L62-L67) | dropped | — | The separate PDE Tool model has no successor. The driver loads an existing mesh ([main.m:47](../simulation/main.m#L47)). |
+| TA [fem2d_electrostatic.m:6–23](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L6-L23), TA [fem2d_electrostatic.m:36–75](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L36-L75), TA [fem2d_electrostatic.m:81–103](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/fem2d_electrostatic.m#L81-L103) | split | [main.m:47–117](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L47-L117), [plotting/new_figure.m:8–12](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/new_figure.m#L8-L12) | The driver drops the solver/renumb flags, diagonally preconditioned GMRES, colamd renumbering and spy plots in favor of `Az = K \ f` ([main.m:72](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L72)). It delegates figure creation and replaces capacitance with $L_\sigma$ and $X_\sigma$ ([main.m:114–117](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L114-L117), [main.m:142–143](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L142-L143)). |
+| TA [load_data.m:5–34](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/load_data.m#L5-L34) | merged | [preprocessing/load_mesh.m:3–21](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/load_mesh.m#L3-L21), [preprocessing/outer_boundary_nodes.m:22–38](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/outer_boundary_nodes.m#L22-L38) | Reading and indexing stay together. Endpoint marking moves beside interface filtering. |
+| TA [find_boundaries.m:3–20](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/find_boundaries.m#L3-L20) | merged | [preprocessing/load_mesh.m:18–21](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/load_mesh.m#L18-L21) | Coordinate extrema become mesh fields computed with min and max. |
+| TA [boundary_nodes.m:7–48](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/boundary_nodes.m#L7-L48) | rewritten | [preprocessing/outer_boundary_nodes.m:5–38](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/outer_boundary_nodes.m#L5-L38), [meshUtils/node_indices.m:4–6](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/node_indices.m#L4-L6), [meshUtils/corner_coords.m:4–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/corner_coords.m#L4-L11) | The angle test remains. Shared helpers supply connectivity and positions. |
+| TA [def_bcs.m:3–23](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/def_bcs.m#L3-L23) | split | [preprocessing/dirichlet_nodes.m:4–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/preprocessing/dirichlet_nodes.m#L4-L11), [fem/apply_dirichlet.m:5–13](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/apply_dirichlet.m#L5-L13) | Separate transformer edge selection from row replacement so the latter needs only a mask and value. |
+| TA [asm_matrix_es.m:3–21](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/asm_matrix_es.m#L3-L21) | merged | [fem/assemble_system.m:5–61](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/assemble_system.m#L5-L61) | Accumulate both the stiffness matrix and winding load in the element loop. |
+| TA [int_cont_es.m:5–44](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/int_cont_es.m#L5-L44) | merged | [fem/assemble_system.m:11–51](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/assemble_system.m#L11-L51), [meshUtils/node_indices.m:4–6](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/node_indices.m#L4-L6), [meshUtils/corner_coords.m:4–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/corner_coords.m#L4-L11), [meshUtils/triangle_area.m:4–8](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/triangle_area.m#L4-L8) | The local matrix joins assembly. Shared geometry routines supply its vertices and signed area. |
+| TA [electric_field.m:18–66](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/electric_field.m#L18-L66) | split | [fem/element_field.m:7–25](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/element_field.m#L7-L25), [fem/nodal_average.m:9–33](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/nodal_average.m#L9-L33), [fem/magnetic_energy.m:6–23](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/fem/magnetic_energy.m#L6-L23), [meshUtils/node_indices.m:4–6](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/node_indices.m#L4-L6), [meshUtils/corner_coords.m:4–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/corner_coords.m#L4-L11), [meshUtils/triangle_area.m:4–8](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/meshUtils/triangle_area.m#L4-L8) | Separate field recovery, display averaging and energy integration. All use the same triangle geometry. |
+| TA [set_figure_1.m:7–10](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/set_figure_1.m#L7-L10) | merged | [plotting/new_figure.m:8–12](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/new_figure.m#L8-L12) | Combine axis setup with figure creation from the driver. |
+| TA [find_min_max.m:1–12](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/find_min_max.m#L1-L12) | merged | [plotting/field_plot.m:10–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/field_plot.m#L10-L11), [plotting/field_plot_filled.m:10–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/field_plot_filled.m#L10-L11) | The separate scan disappears. Each plot computes its own range. |
+| TA [field_plot.m:21–91](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/field_plot.m#L21-L91), TA [field_plot.m:109](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/field_plot.m#L109) | rewritten | [plotting/field_plot.m:1–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/field_plot.m#L1-L11), [plotting/field_plot.m:33–105](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/field_plot.m#L33-L105), [plotting/field_plot.m:123–124](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/field_plot.m#L123-L124) | Preserve contour interpolation while accepting a scalar field and mesh and setting the color axis from the data. |
+| TA [field_plot_filled.m:29–115](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/field_plot_filled.m#L29-L115) | rewritten | [plotting/field_plot_filled.m:1–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/field_plot_filled.m#L1-L11), [plotting/field_plot_filled.m:43–125](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/field_plot_filled.m#L43-L125) | Keep polygon fills and pass the field explicitly so the driver can supply flux magnitude. |
+| TA [geometry_plot.m:3–9](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/geometry_plot.m#L3-L9) | rewritten | [plotting/plot_geometry.m:6–10](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/plot_geometry.m#L6-L10) | Draw all edge pairs with one plot call. |
+| TA [mesh_plot.m:3–11](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/mesh_plot.m#L3-L11) | rewritten | [plotting/plot_mesh.m:6–7](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/plot_mesh.m#L6-L7) | Use triangle faces in a patch instead of three segment calls per triangle. |
+| TA [bcs_plot.m:1–8](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/bcs_plot.m#L1-L8) | rewritten | [plotting/plot_nodes.m:1–8](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/plot_nodes.m#L1-L8) | A logical mask selects the nodes to mark in one call. |
+| TA [line_plot.m:1–6](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/line_plot.m#L1-L6) | kept | [plotting/line_plot.m:1–6](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/plotting/line_plot.m#L1-L6) | The styled segment function is unchanged apart from line endings. |
+| TA [test_1.m:8–36](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/test_1.m#L8-L36), TA [test_1.m:62–67](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/PMS_ex5_FEM_Electrostatic/test_1.m#L62-L67) | dropped | — | The separate PDE Tool model has no successor. The driver loads an existing mesh ([main.m:47](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L47)). |

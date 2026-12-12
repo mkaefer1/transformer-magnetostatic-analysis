@@ -91,6 +91,22 @@ L_\sigma=\frac{2W}{I^2},
 \qquad X_\sigma=2\pi f L_\sigma.
 $$
 
-The assignment leaves four inputs unspecified. [The driver](simulation/main.m#L23-L30) assumes $J_0=10^6\,\mathrm{A/m^2}$, $N=1$, $\ell=1\,\mathrm m$ and $f=50\,\mathrm{Hz}$.
+The assignment leaves four inputs unspecified. [The driver](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L23-L30) assumes $J_0=10^6\,\mathrm{A/m^2}$, $N=1$, $\ell=1\,\mathrm m$ and $f=50\,\mathrm{Hz}$.
+
+## Running the simulation
+
+Open [simulation/main.m](simulation/main.m) in MATLAB and run it. No toolboxes are required. The script [adds its subfolders to the MATLAB path](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L4-L5) and [loads the mesh](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L47) relative to its own location. Edit the `par.*` settings at the top of the script to change the model parameters.
+
+The script opens four figures showing the geometry, the mesh with Dirichlet nodes, contours of $A_z$ and a filled plot of $\lvert\mathbf B\rvert$ with field arrows. It prints a [table of assumptions and results](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L123-L145) in the MATLAB console.
+
+## Deliverables and results
+
+| Deliverable | Where | Result |
+|---|---|---|
+| Theoretical description of the 2-D FEM magnetostatic problem (Az-field formulation) | [Theory](#theory-2-d-fem-magnetostatic-problem-a_z-formulation) | Derivation of the $A_z$ equation, weak form and triangular finite elements. |
+| Simulation of potential and field distribution in the transformer | [Solve and field recovery](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L65-L79) | RESULT_PENDING |
+| Computing the magnetic energy and inductance | [Post-processing](#post-processing) | RESULT_PENDING |
+| Magnetic potential- and magnetic field plot | [Field plots](https://github.com/mkaefer1/transformer-magnetostatic-analysis/blob/2a4f69ac00ea46a0e56708745e7bf1460c73dc5d/simulation/main.m#L83-L95) | RESULT_PENDING |
+| The corresponding Matlab code | [simulation/](simulation/) | MATLAB solver, mesh inputs and plotting functions. |
 
 See [Code structure](docs/ARCHITECTURE.md) and [Figure 1 symbols](docs/figure-variables.md).

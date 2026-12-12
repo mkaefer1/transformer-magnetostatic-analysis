@@ -60,29 +60,29 @@ $$
 
 ([fem/magnetic_energy.m:6–23](../simulation/fem/magnetic_energy.m#L6-L23), [main.m:101–102](../simulation/main.m#L101-L102)). With $A_{\mathrm{coil,mesh}}$ the meshed right winding area, $N$ the turns per coil and $f$ the frequency, the script computes the following quantities in order ([main.m:25–30](../simulation/main.m#L25-L30), [105–117](../simulation/main.m#L105-L117)).
 
-1. Current per turn
+**1. Current per turn**
 
-   $$
-   I=\frac{2J_0 A_{\mathrm{coil,mesh}}}{N}
-   $$
+$$
+I=\frac{2J_0 A_{\mathrm{coil,mesh}}}{N}
+$$
 
-2. Full transformer energy
+**2. Full transformer energy**
 
-   $$
-   W=2W'_{\mathrm{half}}\ell
-   $$
+$$
+W=2W'_{\mathrm{half}}\ell
+$$
 
-3. Stray inductance
+**3. Stray inductance**
 
-   $$
-   L_\sigma=\frac{2W}{I^2}
-   $$
+$$
+L_\sigma=\frac{2W}{I^2}
+$$
 
-4. Stray reactance
+**4. Stray reactance**
 
-   $$
-   X_\sigma=2\pi f L_\sigma
-   $$
+$$
+X_\sigma=2\pi f L_\sigma
+$$
 
 
 ## Execution order
